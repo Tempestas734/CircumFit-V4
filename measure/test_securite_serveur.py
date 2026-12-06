@@ -84,14 +84,24 @@ def test_health_repond_200(client):
 def test_requete_reussie_ne_laisse_aucun_fichier(client, monkeypatch, no_new_files):
     def faux_calcul(side, front, height):
         assert isinstance(side, np.ndarray) and isinstance(front, np.ndarray)
-        return {"waist_circumference": 80.0, "BRI": 3.1}
+        return {
+            "waist_circumference": 80.0,
+            "BRI": 3.1,
+            "front_width": 30.0,
+            "side_depth": 25.0,
+        }
 
     monkeypatch.setattr(server, "calculer_bri", faux_calcul)
     r = client.post("/calculate-bri", data=make_data(), content_type="multipart/form-data")
     assert r.status_code == 200
     body = r.get_json()
     # contrat de l'API utilisé par l'appli Flutter
-    assert set(body) == {"waist_circumference", "BRI"}
+    assert set(body) == {
+        "waist_circumference",
+        "BRI",
+        "front_width",
+        "side_depth",
+    }
 
 
 def test_exception_ne_laisse_aucun_fichier_ni_detail_interne(client, monkeypatch, no_new_files):
@@ -199,3 +209,5 @@ def test_calcul_bri_complet_via_api(client, monkeypatch, no_new_files):
     body = r.get_json()
     assert 60 < body["waist_circumference"] < 120
     assert 0 < body["BRI"] < 20
+    assert body["front_width"] == 30.0
+    assert body["side_depth"] == 25.0

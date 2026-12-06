@@ -8,6 +8,67 @@ utilisés dans la formule actuelle du BRI.
 
 L'API est déployée sur : https://circumfit-v4.onrender.com
 endpoint (/calculate-bri) : https://circumfit-v4.onrender.com/calculate-bri
+
+### Collecte locale des séances de calibration
+
+L'API peut enregistrer localement les mesures de calibration dans
+`measure/sessions.db` (SQLite, créé automatiquement au démarrage). Elle ne
+stocke ni nom, ni adresse e-mail, ni identité. Le `client_uuid` est un
+identifiant technique généré par le client et sert uniquement à éviter les
+doublons de séance.
+
+Pour lancer l'API sur l'ordinateur qui héberge la base, depuis la racine du
+dépôt :
+
+```powershell
+python -m pip install -r measure\requirements.txt
+python -m measure.app
+```
+
+Le serveur écoute sur `0.0.0.0` et le port `5000` par défaut (ou la variable
+d'environnement `PORT`). Depuis un autre appareil du même réseau privé,
+utiliser `http://<IP_LOCALE_DU_SERVEUR>:5000`. La base SQLite est un fichier
+local : lancer plusieurs instances de l'API sur des machines différentes ne
+partage pas les données.
+
+Les routes de collecte ne sont pas authentifiées. Ne pas les déployer sur
+l'instance publique Render ni les exposer à Internet sans ajouter au préalable
+un contrôle d'accès et un stockage persistant adapté.
+
+Routes de collecte :
+
+- `GET /health` : vérifie que l'API répond.
+- `GET /collect` : ouvre la page de saisie en français. Elle actualise les
+  séances toutes les deux secondes, confirme la saisie de la mesure réelle et
+  permet le téléchargement du CSV.
+- `POST /sessions` : crée une séance en JSON avec `client_uuid`,
+  `front_width_app_cm`, `side_depth_app_cm` et `waist_app_cm`. Champs
+  facultatifs : `bri_app`, `height_cm` et `app_version`. Une répétition du même
+  `client_uuid` renvoie la séance déjà enregistrée avec le statut 200.
+- `GET /sessions` : liste les séances, de la plus récente à la plus ancienne.
+- `POST /sessions/<id>/reference` : ajoute une seule fois
+  `{"waist_reference_cm": 95.2}`. La valeur doit être comprise entre 40 et
+  250 cm. Une deuxième tentative renvoie 409 ; une valeur hors limites renvoie
+  400.
+- `GET /export.csv` : télécharge uniquement les séances avec une mesure réelle.
+
+Le CSV est séparé par des virgules, utilise le point comme séparateur décimal,
+et contient les colonnes dans cet ordre :
+
+```text
+sample_id,front_width_app_cm,side_depth_app_cm,waist_reference_cm,waist_app_cm,bri_app,height_cm,app_version,created_at
+```
+
+Pour autoriser l'accès depuis le réseau local sous Windows, ouvrir PowerShell
+en administrateur et créer une règle entrante limitée au sous-réseau local et
+aux réseaux privés :
+
+```powershell
+New-NetFirewallRule -DisplayName "CircumFit API TCP 5000" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5000 -RemoteAddress LocalSubnet -Profile Private
+```
+
+Ne pas exposer ce port sur un réseau public. Le port 5000 peut être remplacé en
+définissant `PORT`, auquel cas la règle du pare-feu doit être adaptée.
  
 Erreur 405 - Method Not Allowed :
 
@@ -47,6 +108,16 @@ frontales, latérales et de circonférences de référence ; la valeur retourné
 doit ensuite remplacer `DEFAULT_WAIST_SHAPE_FACTOR`. Tant que ce facteur n'a
 pas été calculé sur des données de référence, les résultats ne doivent pas être
 présentés comme calibrés.
+
+Après avoir téléchargé `circumfit_calibration.csv` depuis `/collect`, proposer
+un facteur et comparer les erreurs avant/après calibration avec :
+
+```powershell
+python measure\calibrate_from_csv.py circumfit_calibration.csv
+```
+
+Le script signale les jeux de moins de cinq séances et n'applique pas
+automatiquement le facteur au serveur.
 
 ### Segmentation et mesure multi-lignes (A-04, F-23)
 

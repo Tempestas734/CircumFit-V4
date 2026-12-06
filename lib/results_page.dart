@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'utils/collection_client.dart';
 import 'utils/local_waist_measurement.dart';
 
 class ResultsPage extends StatelessWidget {
   final double waistCircumference;
   final double bri;
+  final double? frontWidthAppCm;
+  final double? sideDepthAppCm;
+  final double? heightCm;
   final LocalWaistMeasurement? localMeasurement;
   final String? localMeasurementError;
 
@@ -12,6 +16,9 @@ class ResultsPage extends StatelessWidget {
     super.key,
     required this.waistCircumference,
     required this.bri,
+    this.frontWidthAppCm,
+    this.sideDepthAppCm,
+    this.heightCm,
     this.localMeasurement,
     this.localMeasurementError,
   });
@@ -249,6 +256,13 @@ class ResultsPage extends StatelessWidget {
                   ],
                 ),
               ),
+              _CollectionDeliveryStatus(
+                frontWidthAppCm: frontWidthAppCm,
+                sideDepthAppCm: sideDepthAppCm,
+                waistAppCm: waistCircumference,
+                briApp: bri,
+                heightCm: heightCm,
+              ),
               const SizedBox(height: 30),
 
               // Recommendations Section (Dernière version optimisée)
@@ -341,6 +355,134 @@ class ResultsPage extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _CollectionDeliveryStatus extends StatefulWidget {
+  final double? frontWidthAppCm;
+  final double? sideDepthAppCm;
+  final double waistAppCm;
+  final double briApp;
+  final double? heightCm;
+
+  const _CollectionDeliveryStatus({
+    required this.frontWidthAppCm,
+    required this.sideDepthAppCm,
+    required this.waistAppCm,
+    required this.briApp,
+    required this.heightCm,
+  });
+
+  @override
+  State<_CollectionDeliveryStatus> createState() =>
+      _CollectionDeliveryStatusState();
+}
+
+class _CollectionDeliveryStatusState extends State<_CollectionDeliveryStatus> {
+  final _client = CollectionClient();
+  late final String _clientUuid;
+  bool _isSending = false;
+  bool _sent = false;
+  bool _failed = false;
+  String? _sampleId;
+
+  @override
+  void initState() {
+    super.initState();
+    _clientUuid = CollectionClient.createClientUuid();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _sendToCollectionServer();
+    });
+  }
+
+  @override
+  void dispose() {
+    _client.close();
+    super.dispose();
+  }
+
+  Future<void> _sendToCollectionServer() async {
+    if (_isSending || _sent) return;
+
+    try {
+      final serverAddress = await _client.getServerAddress();
+      if (!mounted || serverAddress == null) return;
+
+      final frontWidth = widget.frontWidthAppCm;
+      final sideDepth = widget.sideDepthAppCm;
+      final height = widget.heightCm;
+      if (frontWidth == null ||
+          sideDepth == null ||
+          height == null ||
+          !frontWidth.isFinite ||
+          !sideDepth.isFinite ||
+          !height.isFinite) {
+        throw const CollectionClientException(
+          'Les largeurs calculées ne sont pas disponibles.',
+        );
+      }
+
+      setState(() {
+        _isSending = true;
+        _failed = false;
+      });
+      final receipt = await _client.sendSession(
+        serverAddress: serverAddress,
+        clientUuid: _clientUuid,
+        frontWidthAppCm: frontWidth,
+        sideDepthAppCm: sideDepth,
+        waistAppCm: widget.waistAppCm,
+        briApp: widget.briApp,
+        heightCm: height,
+      );
+      if (!mounted) return;
+      setState(() {
+        _sampleId = receipt.sampleId;
+        _sent = true;
+        _failed = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _isSending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isSending && !_sent && !_failed) {
+      return const SizedBox.shrink();
+    }
+
+    final Color statusColor = _failed ? Colors.deepOrange : Colors.black54;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              _sent
+                  ? 'Envoyé au PC ✓${_sampleId == null ? '' : ' — $_sampleId'}'
+                  : _failed
+                      ? 'Non envoyé au PC'
+                      : 'Envoi des mesures au PC…',
+              key: const Key('collection_delivery_status'),
+              style: TextStyle(color: statusColor),
+            ),
+          ),
+          if (_failed) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              key: const Key('collection_retry'),
+              onPressed: _isSending ? null : _sendToCollectionServer,
+              child: const Text('Réessayer'),
+            ),
+          ],
+        ],
       ),
     );
   }

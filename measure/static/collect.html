@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7fb">
+  <title>CircumFit — Collecte de calibration</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", Arial, sans-serif;
+      color: #172338;
+      background: #f4f7fb;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      --blue: #1769aa;
+      --blue-dark: #105487;
+      --border: #dce4ee;
+      --muted: #64748b;
+      --surface: #fff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      background: #f4f7fb;
+    }
+
+    header {
+      padding: 22px clamp(20px, 5vw, 64px);
+      color: white;
+      background: linear-gradient(115deg, #123f70, #1769aa);
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: clamp(1.35rem, 3vw, 1.8rem);
+      letter-spacing: .01em;
+    }
+
+    header p {
+      margin: 6px 0 0;
+      color: #d8eaff;
+      font-size: .95rem;
+    }
+
+    main {
+      width: min(1280px, calc(100% - 40px));
+      margin: 28px auto 48px;
+    }
+
+    .connection-banner, .action-banner {
+      margin-bottom: 16px;
+      padding: 11px 15px;
+      border: 1px solid #f1d08a;
+      border-radius: 9px;
+      color: #7a4b00;
+      background: #fff8e8;
+    }
+
+    .action-banner.success {
+      border-color: #b6dfc7;
+      color: #17613a;
+      background: #effaf3;
+    }
+
+    .panel {
+      padding: clamp(18px, 3vw, 28px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: 0 5px 18px rgb(34 55 80 / 5%);
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin: 0 0 18px;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 1.2rem;
+    }
+
+    .waiting {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      min-height: 100px;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+
+    .spinner {
+      width: 23px;
+      height: 23px;
+      flex: 0 0 auto;
+      border: 3px solid #dbe8f5;
+      border-top-color: var(--blue);
+      border-radius: 50%;
+      animation: spin .9s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .latest-card {
+      padding: 22px;
+      border: 1px solid #cfe1f2;
+      border-radius: 12px;
+      background: #f7fbff;
+    }
+
+    .latest-title {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .sample-id {
+      color: var(--blue-dark);
+      font-size: 1.6rem;
+      font-weight: 750;
+    }
+
+    .time-label, .muted { color: var(--muted); }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(120px, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .metric {
+      min-height: 75px;
+      padding: 12px;
+      border: 1px solid #e1eaf3;
+      border-radius: 9px;
+      background: white;
+    }
+
+    .metric-label {
+      display: block;
+      margin-bottom: 7px;
+      color: var(--muted);
+      font-size: .82rem;
+    }
+
+    .metric-value {
+      font-size: 1.13rem;
+      font-weight: 700;
+    }
+
+    .reference-form {
+      display: flex;
+      align-items: end;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+
+    .field label {
+      color: #334155;
+      font-size: .9rem;
+      font-weight: 650;
+    }
+
+    input {
+      width: 190px;
+      min-height: 42px;
+      padding: 9px 11px;
+      border: 1px solid #b9c8d8;
+      border-radius: 7px;
+      color: #172338;
+      background: white;
+      font: inherit;
+    }
+
+    input:focus {
+      border-color: var(--blue);
+      outline: 3px solid rgb(23 105 170 / 15%);
+    }
+
+    button {
+      min-height: 42px;
+      padding: 9px 16px;
+      border: 0;
+      border-radius: 7px;
+      color: white;
+      background: var(--blue);
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) { background: var(--blue-dark); }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+
+    .form-error {
+      width: 100%;
+      color: #b42318;
+      font-size: .88rem;
+    }
+
+    .history-panel { margin-top: 22px; }
+
+    .history-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .export-count {
+      color: var(--muted);
+      font-size: .9rem;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: white;
+      font-size: .9rem;
+    }
+
+    th, td {
+      padding: 12px 14px;
+      border-bottom: 1px solid #e8edf3;
+      text-align: left;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    th {
+      color: #46566b;
+      background: #f7f9fc;
+      font-size: .82rem;
+      font-weight: 700;
+    }
+
+    tbody tr:last-child td { border-bottom: 0; }
+    .pending-label { color: #8a5a00; font-weight: 650; }
+    .table-form { display: flex; align-items: center; gap: 7px; }
+    .table-form input { width: 112px; min-height: 36px; padding: 6px 8px; }
+    .table-form button { min-height: 36px; padding: 6px 11px; }
+    .empty-row { padding: 25px; color: var(--muted); text-align: center; }
+
+    @media (max-width: 900px) {
+      .metrics { grid-template-columns: repeat(2, minmax(130px, 1fr)); }
+      .metrics .metric:last-child { grid-column: 1 / -1; }
+    }
+
+    @media (max-width: 520px) {
+      main { width: min(100% - 24px, 1280px); margin-top: 16px; }
+      .metrics { grid-template-columns: 1fr 1fr; }
+      .reference-form { align-items: stretch; }
+      .field, .field input, .reference-form > button { width: 100%; }
+      .latest-card { padding: 16px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CircumFit — Collecte de calibration</h1>
+    <p>Enregistrez les mesures réelles associées aux séances du téléphone.</p>
+  </header>
+
+  <main>
+    <div id="connection-banner" class="connection-banner" role="status" hidden>
+      Connexion perdue — nouvelle tentative en cours…
+    </div>
+    <div id="action-banner" class="action-banner" role="status" aria-live="polite" hidden></div>
+
+    <section class="panel" aria-labelledby="latest-heading">
+      <div class="section-heading">
+        <h2 id="latest-heading">Séance à mesurer</h2>
+      </div>
+      <div id="latest-session" aria-live="polite"></div>
+    </section>
+
+    <section class="panel history-panel" aria-labelledby="history-heading">
+      <div class="section-heading history-toolbar">
+        <h2 id="history-heading">Historique des séances</h2>
+        <div>
+          <span id="export-count" class="export-count">0 séances exportables</span>
+          <button id="export-button" type="button" disabled>Exporter CSV</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Séance</th>
+              <th scope="col">Date</th>
+              <th scope="col">Mesures de l’application</th>
+              <th scope="col">Tour réel</th>
+              <th scope="col">Écart</th>
+              <th scope="col">Saisie du tour réel</th>
+            </tr>
+          </thead>
+          <tbody id="history-body">
+            <tr><td class="empty-row" colspan="6">Chargement des séances…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const latestElement = document.getElementById("latest-session");
+      const historyBody = document.getElementById("history-body");
+      const connectionBanner = document.getElementById("connection-banner");
+      const actionBanner = document.getElementById("action-banner");
+      const exportCount = document.getElementById("export-count");
+      const exportButton = document.getElementById("export-button");
+      const drafts = new Map();
+      let lastSnapshot = null;
+      let polling = false;
+      let actionTimer = null;
+
+      const numberFormat = new Intl.NumberFormat("fr-FR", {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1
+      });
+
+      function escapeHtml(value) {
+        return String(value ?? "").replace(/[&<>"']/g, character => ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;"
+        })[character]);
+      }
+
+      function formatCm(value) {
+        return value === null || value === undefined || !Number.isFinite(Number(value))
+          ? "—"
+          : `${numberFormat.format(Number(value))} cm`;
+      }
+
+      function formatDate(value, timeOnly = false) {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return "Date inconnue";
+        return timeOnly
+          ? new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" }).format(date)
+          : new Intl.DateTimeFormat("fr-FR", {
+              dateStyle: "short",
+              timeStyle: "short"
+            }).format(date);
+      }
+
+      function metric(label, value) {
+        return `<div class="metric"><span class="metric-label">${label}</span>
+          <span class="metric-value">${escapeHtml(value)}</span></div>`;
+      }
+
+      function referenceForm(session, compact) {
+        const id = Number(session.id);
+        const draft = drafts.get(id) || "";
+        const inputId = `reference-${id}`;
+        const errorId = `error-${id}`;
+        return `<form class="reference-form${compact ? " table-form" : ""}" data-reference-form="${id}">
+          <div class="field">
+            ${compact ? "" : `<label for="${inputId}">Tour de taille réel (cm)</label>`}
+            <input id="${inputId}" data-reference-input="${id}" type="text"
+              inputmode="decimal" autocomplete="off" placeholder="ex. 92,5"
+              aria-label="Tour de taille réel en centimètres pour ${escapeHtml(session.sample_id)}"
+              aria-describedby="${errorId}" value="${escapeHtml(draft)}">
+          </div>
+          <button type="submit">Valider</button>
+          <span class="form-error" id="${errorId}" role="alert"></span>
+        </form>`;
+      }
+
+      function applicationMeasures(session) {
+        return `Face ${escapeHtml(formatCm(session.front_width_app_cm))}<br>
+          Profil ${escapeHtml(formatCm(session.side_depth_app_cm))}<br>
+          Tour estimé ${escapeHtml(formatCm(session.waist_app_cm))}<br>
+          BRI ${escapeHtml(session.bri_app == null ? "—" : numberFormat.format(Number(session.bri_app)))}`;
+      }
+
+      function render(sessions) {
+        const ordered = [...sessions].sort((a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+        const pending = ordered.filter(session => session.waist_reference_cm == null);
+        const newestPending = pending[0] || null;
+
+        if (!newestPending) {
+          latestElement.innerHTML = `<div class="waiting">
+            <span class="spinner" aria-hidden="true"></span>
+            <span>En attente d'un résultat du téléphone…</span>
+          </div>`;
+        } else {
+          latestElement.innerHTML = `<article class="latest-card">
+            <div class="latest-title">
+              <span class="sample-id">${escapeHtml(newestPending.sample_id)}</span>
+              <span class="time-label">${escapeHtml(formatDate(newestPending.created_at, true))}</span>
+            </div>
+            <div class="metrics">
+              ${metric("Largeur de face", formatCm(newestPending.front_width_app_cm))}
+              ${metric("Profondeur de profil", formatCm(newestPending.side_depth_app_cm))}
+              ${metric("Tour estimé", formatCm(newestPending.waist_app_cm))}
+              ${metric("BRI", newestPending.bri_app == null ? "—" : numberFormat.format(Number(newestPending.bri_app)))}
+              ${metric("Séance reçue", formatDate(newestPending.created_at))}
+            </div>
+            ${referenceForm(newestPending, false)}
+          </article>`;
+        }
+
+        const exportableCount = ordered.filter(
+          session => session.waist_reference_cm != null
+        ).length;
+        exportCount.textContent = `${exportableCount} séance${exportableCount === 1 ? "" : "s"} exportable${exportableCount === 1 ? "" : "s"}`;
+        exportButton.disabled = exportableCount === 0;
+
+        if (ordered.length === 0) {
+          historyBody.innerHTML = `<tr><td class="empty-row" colspan="6">
+            Aucune séance reçue pour le moment.</td></tr>`;
+        } else {
+          historyBody.innerHTML = ordered.map(session => {
+            const hasReference = session.waist_reference_cm != null;
+            const difference = hasReference
+              ? Number(session.waist_app_cm) - Number(session.waist_reference_cm)
+              : null;
+            let entry = "Enregistré";
+            if (!hasReference) {
+              entry = session.id === newestPending.id
+                ? '<span class="muted">Saisie ci-dessus</span>'
+                : referenceForm(session, true);
+            }
+            return `<tr>
+              <td><strong>${escapeHtml(session.sample_id)}</strong></td>
+              <td>${escapeHtml(formatDate(session.created_at))}</td>
+              <td>${applicationMeasures(session)}</td>
+              <td>${hasReference ? escapeHtml(formatCm(session.waist_reference_cm)) : '<span class="pending-label">En attente</span>'}</td>
+              <td>${hasReference ? escapeHtml(`${difference > 0 ? "+" : ""}${numberFormat.format(difference)} cm`) : "—"}</td>
+              <td>${entry}</td>
+            </tr>`;
+          }).join("");
+        }
+
+        attachReferenceForms();
+      }
+
+      function attachReferenceForms() {
+        document.querySelectorAll("[data-reference-input]").forEach(input => {
+          input.addEventListener("input", () => {
+            drafts.set(Number(input.dataset.referenceInput), input.value);
+          });
+        });
+        document.querySelectorAll("[data-reference-form]").forEach(form => {
+          form.addEventListener("submit", event => {
+            event.preventDefault();
+            submitReference(form);
+          });
+        });
+      }
+
+      function showAction(message, success = false) {
+        window.clearTimeout(actionTimer);
+        actionBanner.textContent = message;
+        actionBanner.classList.toggle("success", success);
+        actionBanner.hidden = false;
+        actionTimer = window.setTimeout(() => {
+          actionBanner.hidden = true;
+        }, 6000);
+      }
+
+      async function submitReference(form) {
+        const id = Number(form.dataset.referenceForm);
+        const input = form.querySelector("[data-reference-input]");
+        const error = form.querySelector(".form-error");
+        const button = form.querySelector("button");
+        const rawValue = input.value.trim();
+        const normalized = rawValue.replace(",", ".");
+        const value = Number(normalized);
+
+        error.textContent = "";
+        if (!rawValue || !Number.isFinite(value) || value < 40 || value > 250) {
+          error.textContent = "Saisissez une valeur comprise entre 40 et 250 cm.";
+          input.focus();
+          return;
+        }
+
+        const session = window.currentSessions.find(item => Number(item.id) === id);
+        if (!session) {
+          error.textContent = "Cette séance n'est plus disponible. Actualisation en cours.";
+          await loadSessions();
+          return;
+        }
+
+        const confirmationValue = numberFormat.format(value);
+        if (!window.confirm(
+          `Enregistrer ${confirmationValue} cm pour ${session.sample_id} ? Cette valeur ne pourra pas être modifiée.`
+        )) return;
+
+        button.disabled = true;
+        try {
+          const response = await fetch(`/sessions/${id}/reference`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ waist_reference_cm: value })
+          });
+          const body = await response.json().catch(() => ({}));
+          if (response.status === 400) {
+            error.textContent = "Valeur refusée : vérifiez qu'elle est numérique et comprise entre 40 et 250 cm.";
+            button.disabled = false;
+            return;
+          }
+          if (response.status === 409) {
+            error.textContent = "Cette mesure a déjà été enregistrée et ne peut pas être modifiée.";
+            showAction("Cette séance possède déjà une mesure réelle ; elle ne peut pas être modifiée.", false);
+            drafts.delete(id);
+            await loadSessions();
+            return;
+          }
+          if (!response.ok) {
+            error.textContent = body.error || `Erreur du serveur (${response.status}).`;
+            button.disabled = false;
+            return;
+          }
+
+          drafts.delete(id);
+          showAction(`Mesure réelle enregistrée pour ${session.sample_id}.`, true);
+          lastSnapshot = null;
+          await loadSessions();
+        } catch (_error) {
+          error.textContent = "Connexion perdue : la mesure n'a pas pu être envoyée.";
+          button.disabled = false;
+          connectionBanner.hidden = false;
+        }
+      }
+
+      async function loadSessions() {
+        if (polling) return;
+        polling = true;
+        try {
+          const response = await fetch("/sessions", { cache: "no-store" });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const sessions = await response.json();
+          if (!Array.isArray(sessions)) throw new Error("Réponse invalide");
+
+          connectionBanner.hidden = true;
+          window.currentSessions = sessions;
+          const snapshot = JSON.stringify(sessions);
+          if (snapshot !== lastSnapshot) {
+            render(sessions);
+            lastSnapshot = snapshot;
+          }
+        } catch (_error) {
+          connectionBanner.hidden = false;
+        } finally {
+          polling = false;
+        }
+      }
+
+      window.currentSessions = [];
+      exportButton.addEventListener("click", () => {
+        window.location.assign("/export.csv");
+      });
+
+      loadSessions();
+      window.setInterval(loadSessions, 2000);
+    })();
+  </script>
+</body>
+</html>

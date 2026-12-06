@@ -107,7 +107,7 @@ class FaceProfilePhotosPageState extends State<FaceProfilePhotosPage> {
     try {
       //final uri = Uri.parse('http://192.168.1.22:5000/calculate-bri'); //
       final uri = Uri.parse(
-                'https://circumfit-v4.onrender.com/calculate-bri'); //URL publique de l'API (serveur A-05, Render Frankfurt)
+          'https://circumfit-v4.onrender.com/calculate-bri'); //URL publique de l'API (serveur A-05, Render Frankfurt)
       final request = http.MultipartRequest('POST', uri);
 
       // Ajouter les données patient et les images
@@ -174,6 +174,9 @@ class FaceProfilePhotosPageState extends State<FaceProfilePhotosPage> {
             waistCircumference:
                 (apiResult['waist_circumference'] as num).toDouble(),
             bri: (apiResult['BRI'] as num).toDouble(),
+            frontWidthAppCm: (apiResult['front_width'] as num?)?.toDouble(),
+            sideDepthAppCm: (apiResult['side_depth'] as num?)?.toDouble(),
+            heightCm: widget.userHeight,
             localMeasurement: localMeasurement,
             localMeasurementError: _localMeasurementError ??
                 (localMeasurement == null

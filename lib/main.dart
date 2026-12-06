@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'check_detail_page.dart';
 import 'history_page.dart';
 import 'about_page.dart';
+import 'collection_settings_page.dart';
 
 void main() {
   runApp(const CircumFitApp());
@@ -107,6 +108,7 @@ class BodyScanPageState extends State<BodyScanPage> {
       _buildMainPage(),
       const HistoryPage(),
       const AboutPage(),
+      const CollectionSettingsPage(),
     ];
   }
 
@@ -288,6 +290,12 @@ class BodyScanPageState extends State<BodyScanPage> {
                   icon: Icon(Icons.info_outline),
                   activeIcon: Icon(Icons.info),
                   label: '',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.settings_outlined),
+                  activeIcon: Icon(Icons.settings),
+                  label: '',
+                  tooltip: 'Réglages du serveur',
                 ),
               ],
             ),

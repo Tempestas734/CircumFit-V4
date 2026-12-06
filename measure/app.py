@@ -1,8 +1,14 @@
+import csv
+import io
 import logging
 import math
 import os
+import sqlite3
 import time
 import uuid
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
 
 # A-05 : plafond du nombre de pixels décodés par OpenCV (protection contre les
 # images « bombes » qui satureraient la mémoire). Doit être fixé AVANT import cv2.
@@ -11,7 +17,7 @@ os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(40_000_000))
 import cv2
 import mediapipe as mp
 import numpy as np
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 try:  # import en tant que paquet (gunicorn measure.app:app) ou en script
@@ -32,6 +38,67 @@ mp_pose = mp.solutions.pose
 
 # Initialiser l'application Flask
 app = Flask(__name__)
+app.config["DATABASE"] = str(Path(__file__).resolve().with_name("sessions.db"))
+
+SESSION_COLUMNS = (
+    "id",
+    "sample_id",
+    "client_uuid",
+    "created_at",
+    "front_width_app_cm",
+    "side_depth_app_cm",
+    "waist_app_cm",
+    "bri_app",
+    "height_cm",
+    "app_version",
+    "waist_reference_cm",
+    "reference_at",
+)
+
+
+def initialize_database():
+    """Create the local session database and schema if they do not exist."""
+    database_path = Path(app.config["DATABASE"])
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(database_path)) as connection:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sample_id TEXT NOT NULL UNIQUE,
+                client_uuid TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                front_width_app_cm REAL NOT NULL,
+                side_depth_app_cm REAL NOT NULL,
+                waist_app_cm REAL NOT NULL,
+                bri_app REAL,
+                height_cm REAL,
+                app_version TEXT,
+                waist_reference_cm REAL,
+                reference_at TEXT
+            )
+            """
+        )
+        connection.commit()
+
+
+def _session_from_row(row):
+    return dict(zip(SESSION_COLUMNS, row))
+
+
+def _json_measurement(payload, field, required=False):
+    value = payload.get(field)
+    if value is None and not required:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a number.")
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError(f"{field} must be finite.")
+    return value
+
+
+initialize_database()
 
 # A-05 : taille maximale de la requête complète (2 photos + champs).
 # Au-delà, Flask renvoie 413 avant même de lire les fichiers.
@@ -264,6 +331,8 @@ def calculer_bri(image_side, image_front, user_height_cm):
         return {
             "waist_circumference": waist_circumference,
             "BRI": BRI,
+            "front_width": largeur_frontale_cm,
+            "side_depth": profondeur_laterale_cm,
             # Méthode de détection des bords par vue (A-04), pour la traçabilité.
             "segmentation": segmentation,
         }
@@ -276,6 +345,172 @@ def health():
     """Sonde de disponibilité (Render, ping de maintien en éveil). Ne charge
     aucun modèle et ne touche à aucune donnée."""
     return jsonify({"status": "ok"}), 200
+
+
+@app.route("/collect", methods=["GET"])
+def collect_page():
+    return send_from_directory(
+        Path(__file__).resolve().parent / "static",
+        "collect.html",
+    )
+
+
+@app.route("/sessions", methods=["POST"])
+def create_session():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "A JSON object is required."}), 400
+
+    client_uuid = payload.get("client_uuid")
+    if not isinstance(client_uuid, str) or not client_uuid.strip():
+        return jsonify({"error": "client_uuid is required."}), 400
+    client_uuid = client_uuid.strip()
+
+    try:
+        front_width = _json_measurement(
+            payload, "front_width_app_cm", required=True
+        )
+        side_depth = _json_measurement(
+            payload, "side_depth_app_cm", required=True
+        )
+        waist_app = _json_measurement(payload, "waist_app_cm", required=True)
+        bri_app = _json_measurement(payload, "bri_app")
+        height_cm = _json_measurement(payload, "height_cm")
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+
+    app_version = payload.get("app_version")
+    if app_version is not None and not isinstance(app_version, str):
+        return jsonify({"error": "app_version must be a string."}), 400
+
+    with closing(sqlite3.connect(app.config["DATABASE"])) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("BEGIN IMMEDIATE")
+        existing = connection.execute(
+            "SELECT * FROM sessions WHERE client_uuid = ?", (client_uuid,)
+        ).fetchone()
+        if existing is not None:
+            connection.rollback()
+            return jsonify(dict(existing)), 200
+
+        sequence = connection.execute(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'sessions'"
+        ).fetchone()
+        next_id = (sequence[0] if sequence else 0) + 1
+        created_at = datetime.now(timezone.utc).isoformat()
+        connection.execute(
+            """
+            INSERT INTO sessions (
+                sample_id, client_uuid, created_at, front_width_app_cm,
+                side_depth_app_cm, waist_app_cm, bri_app, height_cm, app_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f"S{next_id:03d}",
+                client_uuid,
+                created_at,
+                front_width,
+                side_depth,
+                waist_app,
+                bri_app,
+                height_cm,
+                app_version,
+            ),
+        )
+        session = connection.execute(
+            "SELECT * FROM sessions WHERE client_uuid = ?", (client_uuid,)
+        ).fetchone()
+        connection.commit()
+    return jsonify(dict(session)), 201
+
+
+@app.route("/sessions", methods=["GET"])
+def list_sessions():
+    with closing(sqlite3.connect(app.config["DATABASE"])) as connection:
+        rows = connection.execute(
+            "SELECT * FROM sessions ORDER BY created_at DESC, id DESC"
+        ).fetchall()
+    return jsonify([_session_from_row(row) for row in rows]), 200
+
+
+@app.route("/sessions/<int:session_id>/reference", methods=["POST"])
+def add_session_reference(session_id):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "A JSON object is required."}), 400
+    try:
+        reference = _json_measurement(
+            payload, "waist_reference_cm", required=True
+        )
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    if not 40 <= reference <= 250:
+        return jsonify({"error": "waist_reference_cm must be between 40 and 250."}), 400
+
+    with closing(sqlite3.connect(app.config["DATABASE"])) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("BEGIN IMMEDIATE")
+        session = connection.execute(
+            "SELECT * FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if session is None:
+            connection.rollback()
+            return jsonify({"error": "Session not found."}), 404
+        if session["waist_reference_cm"] is not None:
+            connection.rollback()
+            return jsonify({"error": "A reference measurement already exists."}), 409
+
+        reference_at = datetime.now(timezone.utc).isoformat()
+        connection.execute(
+            """
+            UPDATE sessions
+            SET waist_reference_cm = ?, reference_at = ?
+            WHERE id = ? AND waist_reference_cm IS NULL
+            """,
+            (reference, reference_at, session_id),
+        )
+        updated = connection.execute(
+            "SELECT * FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        connection.commit()
+    return jsonify(dict(updated)), 200
+
+
+@app.route("/export.csv", methods=["GET"])
+def export_sessions_csv():
+    columns = (
+        "sample_id",
+        "front_width_app_cm",
+        "side_depth_app_cm",
+        "waist_reference_cm",
+        "waist_app_cm",
+        "bri_app",
+        "height_cm",
+        "app_version",
+        "created_at",
+    )
+    with closing(sqlite3.connect(app.config["DATABASE"])) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            """
+            SELECT sample_id, front_width_app_cm, side_depth_app_cm,
+                   waist_reference_cm, waist_app_cm, bri_app, height_cm,
+                   app_version, created_at
+            FROM sessions
+            WHERE waist_reference_cm IS NOT NULL
+            ORDER BY id
+            """
+        ).fetchall()
+
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(columns)
+    writer.writerows(tuple(row[column] for column in columns) for row in rows)
+    response = app.response_class(output.getvalue(), mimetype="text/csv")
+    response.headers["Content-Disposition"] = (
+        "attachment; filename=circumfit_calibration.csv"
+    )
+    return response
 
 
 @app.errorhandler(413)
