@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'utils/collection_client.dart';
+import 'utils/protocol_settings.dart';
 
 class CollectionSettingsPage extends StatefulWidget {
   const CollectionSettingsPage({super.key});
@@ -11,35 +12,44 @@ class CollectionSettingsPage extends StatefulWidget {
 
 class _CollectionSettingsPageState extends State<CollectionSettingsPage> {
   final _addressController = TextEditingController();
+  final _distanceController = TextEditingController();
   final _client = CollectionClient();
+  final _protocolSettings = ProtocolSettingsRepository();
   bool _isLoading = true;
   bool _isTesting = false;
   bool _isSaving = false;
+  bool _isSavingDistance = false;
   String? _message;
+  String? _distanceMessage;
+  String? _distanceError;
   bool _messageIsError = false;
 
   @override
   void initState() {
     super.initState();
-    _loadAddress();
+    _loadSettings();
   }
 
   @override
   void dispose() {
     _addressController.dispose();
+    _distanceController.dispose();
     _client.close();
     super.dispose();
   }
 
-  Future<void> _loadAddress() async {
+  Future<void> _loadSettings() async {
     try {
       final address = await _client.getServerAddress();
+      final distance = await _protocolSettings.loadDistanceBetweenMarksCm();
       if (!mounted) return;
       _addressController.text = address ?? '';
-    } catch (_) {
+      _distanceController.text =
+          distance == null ? '' : _formatDistance(distance);
+    } catch (error) {
       if (!mounted) return;
       _showMessage(
-        "L'adresse enregistrée n'a pas pu être chargée.",
+        "Les réglages enregistrés n'ont pas pu être chargés : $error",
         isError: true,
       );
     } finally {
@@ -96,6 +106,54 @@ class _CollectionSettingsPageState extends State<CollectionSettingsPage> {
       if (mounted) setState(() => _isSaving = false);
     }
   }
+
+  Future<void> _saveDistance() async {
+    final error = validateMarkDistanceInput(_distanceController.text);
+    if (error != null) {
+      setState(() {
+        _distanceError = error;
+        _distanceMessage = null;
+      });
+      return;
+    }
+
+    final distance = parseMarkDistanceInput(_distanceController.text);
+    if (distance == null) {
+      setState(() {
+        _distanceError = 'Saisissez une distance valide.';
+        _distanceMessage = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _isSavingDistance = true;
+      _distanceError = null;
+      _distanceMessage = null;
+    });
+    try {
+      await _protocolSettings.saveDistanceBetweenMarksCm(distance);
+      if (mounted) {
+        setState(() {
+          _distanceController.text = _formatDistance(distance);
+          _distanceMessage = 'Distance entre les marques enregistrée.';
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _distanceMessage = 'La distance n’a pas pu être enregistrée : $error';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingDistance = false);
+    }
+  }
+
+  String _formatDistance(double distance) =>
+      distance == distance.roundToDouble()
+          ? distance.toInt().toString()
+          : distance.toString().replaceAll('.', ',');
 
   void _showMessage(String message, {bool isError = false}) {
     setState(() {
@@ -184,6 +242,75 @@ class _CollectionSettingsPageState extends State<CollectionSettingsPage> {
                             key: const Key('collection_settings_message'),
                             style: TextStyle(
                               color: _messageIsError
+                                  ? Colors.red.shade700
+                                  : Colors.green.shade700,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                        const Divider(height: 36),
+                        const Text(
+                          'Distance entre les marques',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Distance au sol entre la marque des pieds du patient '
+                          'et celle du téléphone. La valeur est conservée avec '
+                          'chaque séance. Bornes de saisie : 50 à 1000 cm.',
+                          style: TextStyle(color: Colors.black54),
+                        ),
+                        const SizedBox(height: 18),
+                        TextField(
+                          key: const Key('mark_distance_input'),
+                          controller: _distanceController,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: 'Distance entre les marques (cm)',
+                            border: const OutlineInputBorder(),
+                            errorText: _distanceError,
+                          ),
+                          onChanged: (_) {
+                            if (_distanceError != null) {
+                              setState(() => _distanceError =
+                                  validateMarkDistanceInput(
+                                      _distanceController.text));
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: ElevatedButton.icon(
+                            key: const Key('mark_distance_save'),
+                            onPressed: _isSavingDistance || _isLoading
+                                ? null
+                                : _saveDistance,
+                            icon: _isSavingDistance
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.save_outlined),
+                            label: const Text('Enregistrer la distance'),
+                          ),
+                        ),
+                        if (_distanceMessage != null) ...[
+                          const SizedBox(height: 14),
+                          Text(
+                            _distanceMessage!,
+                            key: const Key('mark_distance_message'),
+                            style: TextStyle(
+                              color: _distanceMessage!
+                                      .startsWith('La distance n’a pas')
                                   ? Colors.red.shade700
                                   : Colors.green.shade700,
                               fontWeight: FontWeight.w600,

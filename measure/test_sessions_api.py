@@ -33,9 +33,17 @@ def create_session(client, client_uuid="calibration-client-1", **overrides):
 
 
 def test_create_session_and_client_uuid_duplicate_is_idempotent(client):
-    created = create_session(client)
+    created = create_session(
+        client,
+        distance_between_marks_cm=200.5,
+        front_manual_guidance=False,
+        side_manual_guidance=True,
+    )
     assert created.status_code == 201
     assert created.get_json()["sample_id"] == "S001"
+    assert created.get_json()["distance_between_marks_cm"] == 200.5
+    assert created.get_json()["front_manual_guidance"] == 0
+    assert created.get_json()["side_manual_guidance"] == 1
 
     duplicate = create_session(
         client, front_width_app_cm=99.0, waist_app_cm=150.0
@@ -87,11 +95,99 @@ def test_reference_is_added_once_and_csv_contains_only_referenced_sessions(clien
         "bri_app",
         "height_cm",
         "app_version",
+        "distance_between_marks_cm",
+        "front_manual_guidance",
+        "side_manual_guidance",
         "created_at",
     ]
     assert len(rows) == 1
     assert rows[0]["sample_id"] == "S001"
     assert rows[0]["waist_reference_cm"] == "96.5"
+
+
+@pytest.mark.parametrize(
+    "distance",
+    [49.9, 1000.1],
+)
+def test_distance_between_marks_out_of_bounds_is_rejected(client, distance):
+    response = create_session(client, distance_between_marks_cm=distance)
+    assert response.status_code == 400
+
+
+def test_session_metadata_survives_database_reinitialization(client):
+    created = create_session(
+        client,
+        distance_between_marks_cm=235.5,
+        front_manual_guidance=True,
+        side_manual_guidance=False,
+    ).get_json()
+    server.initialize_database()
+
+    persisted = client.get("/sessions").get_json()[0]
+    assert persisted["sample_id"] == created["sample_id"]
+    assert persisted["distance_between_marks_cm"] == 235.5
+    assert persisted["front_manual_guidance"] == 1
+    assert persisted["side_manual_guidance"] == 0
+
+
+def test_new_distance_does_not_change_distance_on_previous_session(client):
+    previous = create_session(
+        client,
+        client_uuid="previous-session",
+        distance_between_marks_cm=200.5,
+    ).get_json()
+    create_session(
+        client,
+        client_uuid="new-session",
+        distance_between_marks_cm=250.0,
+    )
+
+    sessions = {
+        session["client_uuid"]: session
+        for session in client.get("/sessions").get_json()
+    }
+    assert sessions["previous-session"]["distance_between_marks_cm"] == 200.5
+    assert sessions["new-session"]["distance_between_marks_cm"] == 250.0
+
+
+def test_initialize_database_adds_metadata_to_an_existing_sessions_table(
+    tmp_path,
+    client,
+):
+    database_path = tmp_path / "legacy.db"
+    with server.sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sample_id TEXT NOT NULL UNIQUE,
+                client_uuid TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                front_width_app_cm REAL NOT NULL,
+                side_depth_app_cm REAL NOT NULL,
+                waist_app_cm REAL NOT NULL,
+                bri_app REAL,
+                height_cm REAL,
+                app_version TEXT,
+                waist_reference_cm REAL,
+                reference_at TEXT
+            )
+            """
+        )
+    previous_database = server.app.config["DATABASE"]
+    server.app.config["DATABASE"] = str(database_path)
+    try:
+        server.initialize_database()
+        with server.sqlite3.connect(database_path) as connection:
+            columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(sessions)")
+            }
+        assert "distance_between_marks_cm" in columns
+        assert "front_manual_guidance" in columns
+        assert "side_manual_guidance" in columns
+    finally:
+        server.app.config["DATABASE"] = previous_database
 
 
 @pytest.mark.parametrize("reference", [39.99, 250.01])

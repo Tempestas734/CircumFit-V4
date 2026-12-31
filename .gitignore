@@ -36,6 +36,11 @@ migrate_working_dir/
 # Local calibration database and SQLite journal files
 /measure/sessions.db*
 
+# Windows collector launcher build environment and output
+/.venv-collector/
+/dist/
+/CircumFitCollector.spec
+
 # Symbolication related
 app.*.symbols
 

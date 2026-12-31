@@ -105,6 +105,9 @@ class CollectionClient {
     required double waistAppCm,
     required double briApp,
     required double heightCm,
+    required double distanceBetweenMarksCm,
+    required bool frontManualGuidance,
+    required bool sideManualGuidance,
   }) async {
     final appVersion = await _appVersion();
     final response = await _httpClient
@@ -118,6 +121,9 @@ class CollectionClient {
             'waist_app_cm': waistAppCm,
             'bri_app': briApp,
             'height_cm': heightCm,
+            'distance_between_marks_cm': distanceBetweenMarksCm,
+            'front_manual_guidance': frontManualGuidance,
+            'side_manual_guidance': sideManualGuidance,
             'app_version': appVersion,
           }),
         )

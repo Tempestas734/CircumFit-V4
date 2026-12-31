@@ -8,6 +8,7 @@ import 'package:circumfit_v3/history_page.dart';
 import 'package:circumfit_v3/utils/patient_repository.dart';
 import 'package:circumfit_v3/photo_tutorial_page.dart';
 import 'package:circumfit_v3/utils/consent.dart';
+import 'package:circumfit_v3/utils/protocol_settings.dart';
 import 'package:circumfit_v3/face_profile_photos_page.dart';
 
 /// Une fiche P001 déjà enregistrée, au format stocké par PatientRepository.
@@ -249,7 +250,9 @@ void main() {
 
     testWidgets('le consentement accepté ouvre le tutoriel de face',
         (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        ProtocolSettingsRepository.distanceBetweenMarksKey: 200.0,
+      });
       await fillCheckDetails(tester, weight: '72,5');
 
       expect(find.byKey(const Key('consent_patient_id')), findsOneWidget);
@@ -273,6 +276,9 @@ void main() {
   testWidgets('le flux photo ouvre automatiquement le tutoriel de face',
       (tester) async {
     useTallScreen(tester);
+    SharedPreferences.setMockInitialValues({
+      ProtocolSettingsRepository.distanceBetweenMarksKey: 200.0,
+    });
     final consent = ConsentRecord.give(
       patientId: 'P001',
       checks: List<bool>.filled(ConsentText.statements.length, true),

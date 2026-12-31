@@ -38,7 +38,12 @@ mp_pose = mp.solutions.pose
 
 # Initialiser l'application Flask
 app = Flask(__name__)
-app.config["DATABASE"] = str(Path(__file__).resolve().with_name("sessions.db"))
+data_directory = os.environ.get("CIRCUMFIT_DATA_DIR")
+app.config["DATABASE"] = str(
+    Path(data_directory) / "sessions.db"
+    if data_directory
+    else Path(__file__).resolve().with_name("sessions.db")
+)
 
 SESSION_COLUMNS = (
     "id",
@@ -53,6 +58,9 @@ SESSION_COLUMNS = (
     "app_version",
     "waist_reference_cm",
     "reference_at",
+    "distance_between_marks_cm",
+    "front_manual_guidance",
+    "side_manual_guidance",
 )
 
 
@@ -75,10 +83,26 @@ def initialize_database():
                 height_cm REAL,
                 app_version TEXT,
                 waist_reference_cm REAL,
-                reference_at TEXT
+                reference_at TEXT,
+                distance_between_marks_cm REAL,
+                front_manual_guidance INTEGER NOT NULL DEFAULT 0,
+                side_manual_guidance INTEGER NOT NULL DEFAULT 0
             )
             """
         )
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(sessions)")
+        }
+        migrations = {
+            "distance_between_marks_cm": "REAL",
+            "front_manual_guidance": "INTEGER NOT NULL DEFAULT 0",
+            "side_manual_guidance": "INTEGER NOT NULL DEFAULT 0",
+        }
+        for column, declaration in migrations.items():
+            if column not in columns:
+                connection.execute(
+                    f"ALTER TABLE sessions ADD COLUMN {column} {declaration}"
+                )
         connection.commit()
 
 
@@ -376,8 +400,24 @@ def create_session():
         waist_app = _json_measurement(payload, "waist_app_cm", required=True)
         bri_app = _json_measurement(payload, "bri_app")
         height_cm = _json_measurement(payload, "height_cm")
+        distance_between_marks_cm = _json_measurement(
+            payload, "distance_between_marks_cm"
+        )
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
+
+    if distance_between_marks_cm is not None and not 50 <= distance_between_marks_cm <= 1000:
+        return jsonify({
+            "error": "distance_between_marks_cm must be between 50 and 1000."
+        }), 400
+    front_manual_guidance = payload.get("front_manual_guidance", False)
+    side_manual_guidance = payload.get("side_manual_guidance", False)
+    if not isinstance(front_manual_guidance, bool) or not isinstance(
+        side_manual_guidance, bool
+    ):
+        return jsonify({
+            "error": "manual guidance fields must be booleans."
+        }), 400
 
     app_version = payload.get("app_version")
     if app_version is not None and not isinstance(app_version, str):
@@ -402,8 +442,10 @@ def create_session():
             """
             INSERT INTO sessions (
                 sample_id, client_uuid, created_at, front_width_app_cm,
-                side_depth_app_cm, waist_app_cm, bri_app, height_cm, app_version
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                side_depth_app_cm, waist_app_cm, bri_app, height_cm, app_version,
+                distance_between_marks_cm, front_manual_guidance,
+                side_manual_guidance
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 f"S{next_id:03d}",
@@ -415,6 +457,9 @@ def create_session():
                 bri_app,
                 height_cm,
                 app_version,
+                distance_between_marks_cm,
+                int(front_manual_guidance),
+                int(side_manual_guidance),
             ),
         )
         session = connection.execute(
@@ -487,6 +532,9 @@ def export_sessions_csv():
         "bri_app",
         "height_cm",
         "app_version",
+        "distance_between_marks_cm",
+        "front_manual_guidance",
+        "side_manual_guidance",
         "created_at",
     )
     with closing(sqlite3.connect(app.config["DATABASE"])) as connection:
@@ -495,7 +543,8 @@ def export_sessions_csv():
             """
             SELECT sample_id, front_width_app_cm, side_depth_app_cm,
                    waist_reference_cm, waist_app_cm, bri_app, height_cm,
-                   app_version, created_at
+                   app_version, distance_between_marks_cm,
+                   front_manual_guidance, side_manual_guidance, created_at
             FROM sessions
             WHERE waist_reference_cm IS NOT NULL
             ORDER BY id

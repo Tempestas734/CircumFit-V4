@@ -50,6 +50,9 @@ void main() {
       waistAppCm: 94.2,
       briApp: 3.4,
       heightCm: 172,
+      distanceBetweenMarksCm: 200.5,
+      frontManualGuidance: false,
+      sideManualGuidance: true,
     );
 
     final payload = jsonDecode(sentRequest!.body) as Map<String, dynamic>;
@@ -62,8 +65,14 @@ void main() {
       'waist_app_cm',
       'bri_app',
       'height_cm',
+      'distance_between_marks_cm',
+      'front_manual_guidance',
+      'side_manual_guidance',
       'app_version',
     });
+    expect(payload['distance_between_marks_cm'], 200.5);
+    expect(payload['front_manual_guidance'], isFalse);
+    expect(payload['side_manual_guidance'], isTrue);
     expect(payload['app_version'], '1.2.3+4');
     expect(payload.containsKey('patient_id'), isFalse);
   });

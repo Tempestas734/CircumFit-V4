@@ -17,6 +17,30 @@ stocke ni nom, ni adresse e-mail, ni identité. Le `client_uuid` est un
 identifiant technique généré par le client et sert uniquement à éviter les
 doublons de séance.
 
+#### Utilisation simple sous Windows
+
+Pour distribuer un lanceur Windows sans demander aux utilisateurs d'installer
+Python ou d'utiliser le terminal, créer `dist/CircumFitCollector.exe` depuis
+un PC Windows avec Python 3.11 installé :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File measure\build_windows_launcher.ps1
+```
+
+Partager `dist/CircumFitCollector.exe` via Google Drive. L'utilisateur
+double-clique sur le fichier ; le site s'ouvre sur le PC. Si Windows affiche
+une alerte de pare-feu, autoriser l'accès uniquement sur les réseaux privés.
+Le PC et le téléphone doivent être sur le même Wi-Fi. Dans l'app Android,
+ouvrir **Réglages de collecte**, saisir l'adresse affichée par le lanceur,
+tester la connexion et l'enregistrer. L'adresse doit être reconfigurée si le
+réseau ou l'adresse IP du PC change.
+
+Le lanceur conserve les séances dans
+`%LOCALAPPDATA%\CircumFit\sessions.db`. Fermer sa fenêtre arrête le serveur ;
+les séances déjà enregistrées restent sur le PC. Le serveur local n'est pas
+protégé par authentification : ne pas autoriser les réseaux publics et ne pas
+exposer le port 5000 à Internet.
+
 Pour lancer l'API sur l'ordinateur qui héberge la base, depuis la racine du
 dépôt :
 
@@ -43,8 +67,12 @@ Routes de collecte :
   permet le téléchargement du CSV.
 - `POST /sessions` : crée une séance en JSON avec `client_uuid`,
   `front_width_app_cm`, `side_depth_app_cm` et `waist_app_cm`. Champs
-  facultatifs : `bri_app`, `height_cm` et `app_version`. Une répétition du même
-  `client_uuid` renvoie la séance déjà enregistrée avec le statut 200.
+  facultatifs : `bri_app`, `height_cm`, `app_version`,
+  `distance_between_marks_cm`, `front_manual_guidance` et
+  `side_manual_guidance`. La distance est comprise entre 50 et 1000 cm.
+  Les deux indicateurs précisent si le cadrage correspondant a été confirmé
+  manuellement. Une répétition du même `client_uuid` renvoie la séance déjà
+  enregistrée avec le statut 200.
 - `GET /sessions` : liste les séances, de la plus récente à la plus ancienne.
 - `POST /sessions/<id>/reference` : ajoute une seule fois
   `{"waist_reference_cm": 95.2}`. La valeur doit être comprise entre 40 et
@@ -56,7 +84,7 @@ Le CSV est séparé par des virgules, utilise le point comme séparateur décima
 et contient les colonnes dans cet ordre :
 
 ```text
-sample_id,front_width_app_cm,side_depth_app_cm,waist_reference_cm,waist_app_cm,bri_app,height_cm,app_version,created_at
+sample_id,front_width_app_cm,side_depth_app_cm,waist_reference_cm,waist_app_cm,bri_app,height_cm,app_version,distance_between_marks_cm,front_manual_guidance,side_manual_guidance,created_at
 ```
 
 Pour autoriser l'accès depuis le réseau local sous Windows, ouvrir PowerShell

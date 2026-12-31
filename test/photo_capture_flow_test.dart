@@ -5,8 +5,10 @@ import 'package:circumfit_v3/face_profile_photos_page.dart';
 import 'package:circumfit_v3/guided_camera_page.dart';
 import 'package:circumfit_v3/photo_tutorial_page.dart';
 import 'package:circumfit_v3/utils/consent.dart';
+import 'package:circumfit_v3/utils/protocol_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _CaptureRouteObserver extends NavigatorObserver {
   int captureCount = 0;
@@ -30,6 +32,7 @@ class _CaptureRouteObserver extends NavigatorObserver {
             ),
             localWaistWidthCm: 40,
             localMeasurementError: null,
+            manualGuidance: false,
           ),
         );
       }
@@ -49,6 +52,9 @@ void main() {
 
   setUp(() {
     observer.captureCount = 0;
+    SharedPreferences.setMockInitialValues({
+      ProtocolSettingsRepository.distanceBetweenMarksKey: 200.0,
+    });
   });
 
   Future<void> startFlow(WidgetTester tester, ConsentRecord record) async {
@@ -82,7 +88,11 @@ void main() {
 
   Future<void> skipTutorialAndCapture(WidgetTester tester) async {
     expect(find.byType(PhotoTutorialPage), findsOneWidget);
-    await tester.tap(find.text('Passer'));
+    expect(
+      find.textContaining('Distance configurée : 200 cm.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('photo_tutorial_continue')));
     await tester.pumpAndSettle();
   }
 
@@ -98,12 +108,39 @@ void main() {
     await tester.tap(find.byKey(const Key('front_photo_next')));
     await tester.pumpAndSettle();
     expect(find.byType(PhotoTutorialPage), findsOneWidget);
-    expect(find.text('Photo de profil (2/2)'), findsOneWidget);
+    expect(find.text('Mode d’emploi — photos'), findsOneWidget);
 
     await skipTutorialAndCapture(tester);
     expect(find.text('Photo de profil'), findsOneWidget);
     expect(find.byKey(const Key('side_photo_send')), findsOneWidget);
     expect(observer.captureCount, 2);
+  });
+
+  testWidgets('blocks camera access until a mark distance is configured',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: [observer],
+        home: FaceProfilePhotosPage(
+          userHeight: 170,
+          patientId: 'P001',
+          sex: 'Female',
+          age: 30,
+          weightKg: 60,
+          consent: consent,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('mark_distance_required')), findsOneWidget);
+    expect(
+        find.byKey(const Key('mark_distance_open_settings')), findsOneWidget);
+    expect(observer.captureCount, 0);
   });
 
   testWidgets('refuses to open the camera with consent for another patient',

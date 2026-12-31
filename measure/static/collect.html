@@ -402,7 +402,10 @@
         return `Face ${escapeHtml(formatCm(session.front_width_app_cm))}<br>
           Profil ${escapeHtml(formatCm(session.side_depth_app_cm))}<br>
           Tour estimé ${escapeHtml(formatCm(session.waist_app_cm))}<br>
-          BRI ${escapeHtml(session.bri_app == null ? "—" : numberFormat.format(Number(session.bri_app)))}`;
+          BRI ${escapeHtml(session.bri_app == null ? "—" : numberFormat.format(Number(session.bri_app)))}<br>
+          Distance des marques ${escapeHtml(formatCm(session.distance_between_marks_cm))} cm<br>
+          Guidage manuel — face : ${session.front_manual_guidance ? "oui" : "non"},
+          profil : ${session.side_manual_guidance ? "oui" : "non"}`;
       }
 
       function render(sessions) {

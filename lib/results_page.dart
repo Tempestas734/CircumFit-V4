@@ -9,6 +9,9 @@ class ResultsPage extends StatelessWidget {
   final double? frontWidthAppCm;
   final double? sideDepthAppCm;
   final double? heightCm;
+  final double? distanceBetweenMarksCm;
+  final bool frontManualGuidance;
+  final bool sideManualGuidance;
   final LocalWaistMeasurement? localMeasurement;
   final String? localMeasurementError;
 
@@ -19,6 +22,9 @@ class ResultsPage extends StatelessWidget {
     this.frontWidthAppCm,
     this.sideDepthAppCm,
     this.heightCm,
+    this.distanceBetweenMarksCm,
+    this.frontManualGuidance = false,
+    this.sideManualGuidance = false,
     this.localMeasurement,
     this.localMeasurementError,
   });
@@ -262,6 +268,9 @@ class ResultsPage extends StatelessWidget {
                 waistAppCm: waistCircumference,
                 briApp: bri,
                 heightCm: heightCm,
+                distanceBetweenMarksCm: distanceBetweenMarksCm,
+                frontManualGuidance: frontManualGuidance,
+                sideManualGuidance: sideManualGuidance,
               ),
               const SizedBox(height: 30),
 
@@ -366,6 +375,9 @@ class _CollectionDeliveryStatus extends StatefulWidget {
   final double waistAppCm;
   final double briApp;
   final double? heightCm;
+  final double? distanceBetweenMarksCm;
+  final bool frontManualGuidance;
+  final bool sideManualGuidance;
 
   const _CollectionDeliveryStatus({
     required this.frontWidthAppCm,
@@ -373,6 +385,9 @@ class _CollectionDeliveryStatus extends StatefulWidget {
     required this.waistAppCm,
     required this.briApp,
     required this.heightCm,
+    required this.distanceBetweenMarksCm,
+    required this.frontManualGuidance,
+    required this.sideManualGuidance,
   });
 
   @override
@@ -413,14 +428,17 @@ class _CollectionDeliveryStatusState extends State<_CollectionDeliveryStatus> {
       final frontWidth = widget.frontWidthAppCm;
       final sideDepth = widget.sideDepthAppCm;
       final height = widget.heightCm;
+      final distance = widget.distanceBetweenMarksCm;
       if (frontWidth == null ||
           sideDepth == null ||
           height == null ||
+          distance == null ||
           !frontWidth.isFinite ||
           !sideDepth.isFinite ||
-          !height.isFinite) {
+          !height.isFinite ||
+          !distance.isFinite) {
         throw const CollectionClientException(
-          'Les largeurs calculées ne sont pas disponibles.',
+          'Les mesures ou la distance entre les marques ne sont pas disponibles.',
         );
       }
 
@@ -436,6 +454,9 @@ class _CollectionDeliveryStatusState extends State<_CollectionDeliveryStatus> {
         waistAppCm: widget.waistAppCm,
         briApp: widget.briApp,
         heightCm: height,
+        distanceBetweenMarksCm: distance,
+        frontManualGuidance: widget.frontManualGuidance,
+        sideManualGuidance: widget.sideManualGuidance,
       );
       if (!mounted) return;
       setState(() {

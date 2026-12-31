@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../utils/pelvis_guidance.dart';
 import '../utils/pose_types.dart';
 
 class GuideOverlay extends StatelessWidget {
@@ -14,6 +15,7 @@ class GuideOverlay extends StatelessWidget {
     this.showGrid = false,
     this.posePoints = const [],
     this.poseSegmentation,
+    this.pelvisGuidance,
   });
 
   final double frameWidthRatio;
@@ -25,6 +27,7 @@ class GuideOverlay extends StatelessWidget {
   final bool showGrid;
   final List<Offset> posePoints;
   final PoseSegmentation? poseSegmentation;
+  final PelvisGuidance? pelvisGuidance;
 
   static Rect frameRectFor({
     required Size size,
@@ -59,6 +62,7 @@ class GuideOverlay extends StatelessWidget {
             showGrid: showGrid,
             posePoints: posePoints,
             poseSegmentation: poseSegmentation,
+            pelvisGuidance: pelvisGuidance,
           ),
           child: Align(
             alignment: Alignment.topCenter,
@@ -91,6 +95,7 @@ class _GuidePainter extends CustomPainter {
     required this.showGrid,
     required this.posePoints,
     required this.poseSegmentation,
+    required this.pelvisGuidance,
   });
 
   final Rect frame;
@@ -100,6 +105,7 @@ class _GuidePainter extends CustomPainter {
   final bool showGrid;
   final List<Offset> posePoints;
   final PoseSegmentation? poseSegmentation;
+  final PelvisGuidance? pelvisGuidance;
 
   Offset _point(double x, double y) =>
       Offset(frame.left + frame.width * x, frame.top + frame.height * y);
@@ -127,6 +133,25 @@ class _GuidePainter extends CustomPainter {
             Offset(frame.left, dy), Offset(frame.right, dy), gridPaint);
       }
     }
+
+    final Color pelvisColor;
+    if (pelvisGuidance == PelvisGuidance.aligned) {
+      pelvisColor = Colors.lightGreenAccent;
+    } else if (pelvisGuidance == PelvisGuidance.raisePhone ||
+        pelvisGuidance == PelvisGuidance.lowerPhone) {
+      pelvisColor = Colors.orangeAccent;
+    } else {
+      pelvisColor = Colors.white;
+    }
+    final pelvisLine = Paint()
+      ..color = pelvisColor.withValues(alpha: 0.95)
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(frame.left, frame.center.dy),
+      Offset(frame.right, frame.center.dy),
+      pelvisLine,
+    );
 
     final fill = Paint()
       ..color = color.withValues(alpha: 0.12)
@@ -369,5 +394,6 @@ class _GuidePainter extends CustomPainter {
       oldDelegate.isLevel != isLevel ||
       oldDelegate.isSideView != isSideView ||
       oldDelegate.showGrid != showGrid ||
-      oldDelegate.posePoints != posePoints;
+      oldDelegate.posePoints != posePoints ||
+      oldDelegate.pelvisGuidance != pelvisGuidance;
 }

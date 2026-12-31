@@ -11,21 +11,25 @@ import 'package:sensors_plus/sensors_plus.dart';
 import 'utils/image_crop_helper.dart';
 import 'utils/local_image_segmenter.dart';
 import 'utils/local_waist_measurement.dart';
+import 'utils/pelvis_guidance.dart';
 import 'utils/pose_detector.dart';
 import 'utils/pose_feedback.dart';
 import 'widgets/guide_overlay.dart';
 import 'widgets/level_indicator.dart';
+import 'widgets/pelvis_guidance_controls.dart';
 
 class GuidedCameraCapture {
   const GuidedCameraCapture({
     required this.imageBytes,
     required this.localWaistWidthCm,
     required this.localMeasurementError,
+    required this.manualGuidance,
   });
 
   final Uint8List imageBytes;
   final double? localWaistWidthCm;
   final String? localMeasurementError;
+  final bool manualGuidance;
 }
 
 class GuidedCameraPage extends StatefulWidget {
@@ -79,6 +83,9 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
   bool _poseDetectionFailed = false;
   bool _hasPoseReading = false;
   bool _isPoseInFrame = false;
+  bool _isHeightAligned = false;
+  bool _manualAlignmentConfirmed = false;
+  int _hipUnavailableReadings = 0;
   double _tiltDegrees = 90;
   double _minExposureOffset = 0;
   double _maxExposureOffset = 0;
@@ -90,6 +97,9 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
   String? _poseError;
   String? _poseMessage;
   List<Offset> _poseLandmarks = const [];
+  PelvisGuidance? _pelvisGuidance;
+  final PelvisGuidanceSmoother _pelvisSmoother = PelvisGuidanceSmoother();
+  Size? _viewportSize;
   PoseSegmentation? _poseSegmentation;
   LocalImageSegmenter? _localImageSegmenter;
   bool _isActive = true;
@@ -101,6 +111,23 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.android);
+
+  bool get _canCaptureWithGuidance => canCaptureWithPelvisGuidance(
+        manuallyConfirmed: _manualAlignmentConfirmed,
+        supportsLivePose: _supportsLivePose,
+        detectionFailed: _poseDetectionFailed,
+        poseDetectionReady: _poseDetectionReady && _hasPoseReading,
+        poseInFrame: _isPoseInFrame,
+        heightAligned: _isHeightAligned,
+      );
+
+  bool get _showManualAlignmentButton =>
+      !_manualAlignmentConfirmed &&
+      (!_supportsLivePose ||
+          _poseDetectionFailed ||
+          (_poseDetectionReady &&
+              _hasPoseReading &&
+              _hipUnavailableReadings >= 3));
 
   @override
   void initState() {
@@ -157,6 +184,11 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
         _poseDetectionFailed = false;
         _hasPoseReading = false;
         _isPoseInFrame = false;
+        _isHeightAligned = false;
+        _manualAlignmentConfirmed = false;
+        _hipUnavailableReadings = 0;
+        _pelvisGuidance = null;
+        _pelvisSmoother.reset();
         _poseError = null;
         _poseMessage = "Analyse de la pose en cours…";
         _poseLandmarks = const [];
@@ -187,28 +219,71 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
     _poseProcessing = true;
     _lastPoseFrame = DateTime.now();
     try {
+      final viewportSize = _viewportSize;
+      if (viewportSize == null ||
+          viewportSize.width <= 0 ||
+          viewportSize.height <= 0) {
+        return;
+      }
       final pose = await _poseDetector!.estimate(image);
       if (!mounted || !_isActive) return;
       final guideRect = GuideOverlay.frameRectFor(
-        size: const Size(1, 1),
+        size: viewportSize,
         frameWidthRatio: widget.frameWidthRatio,
         frameHeightRatio: widget.frameHeightRatio,
       );
+      final controller = _controller;
+      if (controller == null || !controller.value.isInitialized) return;
+      final previewAspectRatio = 1 / controller.value.aspectRatio;
+      // PoseDetector returns points in the upright preview orientation.
+      final poseImageSize = Size(previewAspectRatio, 1);
+      final mappedKeypoints = [
+        for (final point in pose.keypoints)
+          _mapPoseKeypoint(
+            point,
+            imageSize: poseImageSize,
+            viewportSize: viewportSize,
+          ),
+      ];
+      final mappedPose = PoseEstimate(
+        mappedKeypoints,
+        segmentation: pose.segmentation,
+      );
       final feedback = PoseFeedback.evaluate(
-        pose: pose,
+        pose: mappedPose,
         guideRect: guideRect,
       );
-      const importantLandmarks = {5, 6, 9, 10, 15, 16};
+      final pelvis = estimatePelvisPoint(mappedPose);
+      final pelvisInCrop = pelvis == null
+          ? null
+          : GuidanceCoordinates.viewportPointToCrop(
+              point: Offset(
+                pelvis.dx * viewportSize.width,
+                pelvis.dy * viewportSize.height,
+              ),
+              viewportSize: viewportSize,
+              cropRect: guideRect,
+            );
+      final nextGuidance = pelvisInCrop == null
+          ? null
+          : evaluatePelvisGuidance(pelvisYInCrop: pelvisInCrop.dy);
+      final stableGuidance = _pelvisSmoother.add(nextGuidance);
+      const importantLandmarks = {5, 6, 9, 10, 11, 12, 15, 16};
       setState(() {
         _hasPoseReading = true;
         _isPoseInFrame = feedback.isReady;
         _poseMessage = feedback.message;
         _poseSegmentation = pose.segmentation;
+        _hipUnavailableReadings =
+            nextGuidance == null ? _hipUnavailableReadings + 1 : 0;
+        _pelvisGuidance = stableGuidance;
+        _isHeightAligned = stableGuidance == PelvisGuidance.aligned;
         _poseLandmarks = [
-          for (var index = 0; index < pose.keypoints.length; index++)
+          for (var index = 0; index < mappedPose.keypoints.length; index++)
             if (importantLandmarks.contains(index) &&
-                pose.keypoints[index].confidence >= 0.35)
-              Offset(pose.keypoints[index].x, pose.keypoints[index].y),
+                mappedPose.keypoints[index].confidence >= 0.35)
+              Offset(
+                  mappedPose.keypoints[index].x, mappedPose.keypoints[index].y),
         ];
       });
     } catch (error) {
@@ -217,6 +292,9 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
         _poseDetectionFailed = true;
         _poseDetectionReady = false;
         _poseSegmentation = null;
+        _isHeightAligned = false;
+        _pelvisGuidance = null;
+        _pelvisSmoother.reset();
         _poseError =
             "Détection automatique interrompue : $error. Cadrez-vous manuellement.";
       });
@@ -236,6 +314,27 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
     } finally {
       _poseProcessing = false;
     }
+  }
+
+  PoseKeypoint _mapPoseKeypoint(
+    PoseKeypoint point, {
+    required Size imageSize,
+    required Size viewportSize,
+  }) {
+    final mapped = GuidanceCoordinates.normalizedImagePointToViewport(
+      point: Offset(point.x, point.y),
+      imageSize: imageSize,
+      viewportSize: viewportSize,
+      mirrorHorizontally: _cameraDirection == CameraLensDirection.front,
+    );
+    if (mapped == null) {
+      return const PoseKeypoint(x: 0, y: 0, confidence: 0);
+    }
+    return PoseKeypoint(
+      x: mapped.dx / viewportSize.width,
+      y: mapped.dy / viewportSize.height,
+      confidence: point.confidence,
+    );
   }
 
   void _startLevelSensor() {
@@ -417,6 +516,11 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
       _controller = null;
       _poseDetectionReady = false;
       _hasPoseReading = false;
+      _isHeightAligned = false;
+      _manualAlignmentConfirmed = false;
+      _hipUnavailableReadings = 0;
+      _pelvisGuidance = null;
+      _pelvisSmoother.reset();
       _poseMessage = "Analyse de la pose en cours…";
       _poseLandmarks = const [];
       _poseSegmentation = null;
@@ -507,13 +611,10 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
 
   Future<void> _capture(Size viewportSize) async {
     final controller = _controller;
-    final canCapturePose = !_supportsLivePose ||
-        _poseDetectionFailed ||
-        (_poseDetectionReady && _hasPoseReading && _isPoseInFrame);
     if (controller == null ||
         !controller.value.isInitialized ||
         (_tiltSensorAvailable && !_isLevel) ||
-        !canCapturePose ||
+        !_canCaptureWithGuidance ||
         _isCapturing) {
       return;
     }
@@ -590,6 +691,7 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
           imageBytes: cropped,
           localWaistWidthCm: localWaistWidthCm,
           localMeasurementError: localMeasurementError,
+          manualGuidance: _manualAlignmentConfirmed,
         ),
       );
     } on CameraException catch (error) {
@@ -647,6 +749,7 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
         builder: (context, constraints) {
           final viewportSize =
               Size(constraints.maxWidth, constraints.maxHeight);
+          _viewportSize = viewportSize;
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -665,6 +768,7 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
                   showGrid: widget.showGrid,
                   posePoints: _poseLandmarks,
                   poseSegmentation: _poseSegmentation,
+                  pelvisGuidance: _pelvisGuidance,
                 ),
               ),
               SafeArea(
@@ -756,31 +860,15 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
                       ),
                     _buildPoseStatus(),
                     const SizedBox(height: 10),
-                    SizedBox(
-                      width: 68,
-                      height: 68,
-                      child: FloatingActionButton(
-                        heroTag: "guided-camera-capture",
-                        onPressed: controller != null &&
-                                controller.value.isInitialized &&
-                                !_isSwitchingCamera &&
-                                (!_tiltSensorAvailable || _isLevel) &&
-                                (!_supportsLivePose ||
-                                    _poseDetectionFailed ||
-                                    (_poseDetectionReady &&
-                                        _hasPoseReading &&
-                                        _isPoseInFrame)) &&
-                                !_isCapturing
-                            ? () => _capture(viewportSize)
-                            : null,
-                        backgroundColor: Colors.white,
-                        foregroundColor: Colors.blue,
-                        disabledElevation: 0,
-                        tooltip: "Take photo",
-                        child: _isCapturing
-                            ? const CircularProgressIndicator()
-                            : const Icon(Icons.camera_alt, size: 34),
-                      ),
+                    GuidedCaptureButton(
+                      isEnabled: controller != null &&
+                          controller.value.isInitialized &&
+                          !_isSwitchingCamera &&
+                          (!_tiltSensorAvailable || _isLevel) &&
+                          _canCaptureWithGuidance &&
+                          !_isCapturing,
+                      isCapturing: _isCapturing,
+                      onCapture: () => _capture(viewportSize),
                     ),
                     if (_cameraError != null)
                       Padding(
@@ -802,13 +890,12 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
   }
 
   Widget _buildPoseStatus() {
-    if (!_supportsLivePose && !kIsWeb) return const SizedBox.shrink();
     final message = _poseError ??
         _poseMessage ??
-        (_isPoseInitializing
-            ? "Chargement de la détection de pose…"
-            : kIsWeb
-                ? "Détection automatique indisponible dans le navigateur. Cadrez-vous manuellement."
+        (!_supportsLivePose
+            ? "Détection automatique indisponible. Vérifiez le cadrage manuellement."
+            : _isPoseInitializing
+                ? "Chargement de la détection de pose…"
                 : "Initialisation de la détection de pose…");
     final color = _poseError != null || (_hasPoseReading && !_isPoseInFrame)
         ? Colors.redAccent
@@ -834,6 +921,17 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
+          PelvisGuidanceStatus(
+            guidance: _pelvisGuidance,
+            manualConfirmed: _manualAlignmentConfirmed,
+            showManualConfirmation: _showManualAlignmentButton,
+            onConfirmManual: () => setState(() {
+              _manualAlignmentConfirmed = true;
+            }),
+            onCancelManual: () => setState(() {
+              _manualAlignmentConfirmed = false;
+            }),
+          ),
         ],
       ),
     );

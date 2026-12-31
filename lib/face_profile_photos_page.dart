@@ -6,8 +6,10 @@ import 'photo_tutorial_page.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'guided_camera_page.dart';
+import 'collection_settings_page.dart';
 import 'utils/consent.dart';
 import 'utils/local_waist_measurement.dart';
+import 'utils/protocol_settings.dart';
 
 class FaceProfilePhotosPage extends StatefulWidget {
   final double userHeight;
@@ -40,15 +42,51 @@ class FaceProfilePhotosPageState extends State<FaceProfilePhotosPage> {
   double? _sideLocalWidthCm;
   String? _frontLocalError;
   String? _sideLocalError;
+  double? _distanceBetweenMarksCm;
+  String? _settingsError;
+  bool _isLoadingSettings = true;
+  bool _initialCaptureStarted = false;
+  bool _frontManualGuidance = false;
+  bool _sideManualGuidance = false;
+  final _protocolSettings = ProtocolSettingsRepository();
   bool _isGuiding = false;
   bool _isSending = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _captureImage(ImageType.front, showTutorial: true);
+    _loadProtocolSettings();
+  }
+
+  Future<void> _loadProtocolSettings() async {
+    double? distance;
+    String? error;
+    try {
+      distance = await _protocolSettings.loadDistanceBetweenMarksCm();
+    } catch (loadError) {
+      error = loadError.toString();
+    }
+    if (!mounted) return;
+    setState(() {
+      _distanceBetweenMarksCm = distance;
+      _settingsError = error;
+      _isLoadingSettings = false;
     });
+    if (distance != null && !_initialCaptureStarted) {
+      _initialCaptureStarted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _captureImage(ImageType.front, showTutorial: true);
+      });
+    }
+  }
+
+  Future<void> _openDistanceSettings() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const CollectionSettingsPage(),
+      ),
+    );
+    if (mounted) await _loadProtocolSettings();
   }
 
   Future<void> sendImagesToApi() async {
@@ -177,6 +215,9 @@ class FaceProfilePhotosPageState extends State<FaceProfilePhotosPage> {
             frontWidthAppCm: (apiResult['front_width'] as num?)?.toDouble(),
             sideDepthAppCm: (apiResult['side_depth'] as num?)?.toDouble(),
             heightCm: widget.userHeight,
+            distanceBetweenMarksCm: _distanceBetweenMarksCm,
+            frontManualGuidance: _frontManualGuidance,
+            sideManualGuidance: _sideManualGuidance,
             localMeasurement: localMeasurement,
             localMeasurementError: _localMeasurementError ??
                 (localMeasurement == null
@@ -232,98 +273,133 @@ class FaceProfilePhotosPageState extends State<FaceProfilePhotosPage> {
             children: [
               _buildConsentBanner(),
               const SizedBox(height: 20),
-              Text(
-                _sideImage != null
-                    ? 'Photo de profil'
-                    : _frontImage != null
-                        ? 'Photo de face'
-                        : 'Préparation de la photo de face',
-                key: const Key('photo_flow_stage'),
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
+              if (_isLoadingSettings) ...[
+                const Center(child: CircularProgressIndicator()),
+              ] else if (_settingsError != null) ...[
+                Text(
+                  'Les réglages du protocole ne sont pas disponibles : '
+                  '$_settingsError',
+                  key: const Key('mark_distance_load_error'),
+                  textAlign: TextAlign.center,
                 ),
-              ),
-              const SizedBox(height: 16),
-              if (_sideImage != null) ...[
-                _buildPhotoPreview(_sideImage!),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        key: const Key('side_photo_retake'),
-                        onPressed: _isGuiding
-                            ? null
-                            : () => _captureImage(
-                                  ImageType.side,
-                                  showTutorial: false,
-                                ),
-                        child: const Text('Reprendre'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        key: const Key('side_photo_send'),
-                        onPressed: _isSending ? null : sendImagesToApi,
-                        child: const Text('Envoyer'),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  key: const Key('mark_distance_retry'),
+                  onPressed: _loadProtocolSettings,
+                  child: const Text('Réessayer'),
                 ),
-              ] else if (_frontImage != null) ...[
-                _buildPhotoPreview(_frontImage!),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        key: const Key('front_photo_retake'),
-                        onPressed: _isGuiding
-                            ? null
-                            : () => _captureImage(
-                                  ImageType.front,
-                                  showTutorial: false,
-                                ),
-                        child: const Text('Reprendre'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        key: const Key('front_photo_next'),
-                        onPressed: _isGuiding
-                            ? null
-                            : () => _captureImage(ImageType.side,
-                                showTutorial: true),
-                        child: const Text('Suivant'),
-                      ),
-                    ),
-                  ],
+                OutlinedButton(
+                  key: const Key('mark_distance_open_settings'),
+                  onPressed: _openDistanceSettings,
+                  child: const Text('Ouvrir les réglages'),
+                ),
+              ] else if (_distanceBetweenMarksCm == null) ...[
+                const Text(
+                  'Configurez la distance entre les marques avant de prendre '
+                  'des photos.',
+                  key: Key('mark_distance_required'),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  key: const Key('mark_distance_open_settings'),
+                  onPressed: _openDistanceSettings,
+                  child: const Text('Ouvrir les réglages'),
                 ),
               ] else ...[
-                Container(
-                  height: 300,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                  child: const Center(
-                    child: CircularProgressIndicator(),
+                Text(
+                  _sideImage != null
+                      ? 'Photo de profil'
+                      : _frontImage != null
+                          ? 'Photo de face'
+                          : 'Préparation de la photo de face',
+                  key: const Key('photo_flow_stage'),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                if (!_isGuiding) ...[
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    key: const Key('front_photo_start'),
-                    onPressed: () => _captureImage(
-                      ImageType.front,
-                      showTutorial: true,
-                    ),
-                    child: const Text('Commencer la photo de face'),
+                const SizedBox(height: 16),
+                if (_sideImage != null) ...[
+                  _buildPhotoPreview(_sideImage!),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          key: const Key('side_photo_retake'),
+                          onPressed: _isGuiding
+                              ? null
+                              : () => _captureImage(
+                                    ImageType.side,
+                                    showTutorial: false,
+                                  ),
+                          child: const Text('Reprendre'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton(
+                          key: const Key('side_photo_send'),
+                          onPressed: _isSending ? null : sendImagesToApi,
+                          child: const Text('Envoyer'),
+                        ),
+                      ),
+                    ],
                   ),
+                ] else if (_frontImage != null) ...[
+                  _buildPhotoPreview(_frontImage!),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          key: const Key('front_photo_retake'),
+                          onPressed: _isGuiding
+                              ? null
+                              : () => _captureImage(
+                                    ImageType.front,
+                                    showTutorial: false,
+                                  ),
+                          child: const Text('Reprendre'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton(
+                          key: const Key('front_photo_next'),
+                          onPressed: _isGuiding
+                              ? null
+                              : () => _captureImage(ImageType.side,
+                                  showTutorial: true),
+                          child: const Text('Suivant'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  Container(
+                    height: 300,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: const Center(
+                      child: CircularProgressIndicator(),
+                    ),
+                  ),
+                  if (!_isGuiding) ...[
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      key: const Key('front_photo_start'),
+                      onPressed: () => _captureImage(
+                        ImageType.front,
+                        showTutorial: true,
+                      ),
+                      child: const Text('Commencer la photo de face'),
+                    ),
+                  ],
                 ],
               ],
             ],
@@ -394,6 +470,15 @@ class FaceProfilePhotosPageState extends State<FaceProfilePhotosPage> {
     ImageType type, {
     required bool showTutorial,
   }) async {
+    final distance = _distanceBetweenMarksCm;
+    if (distance == null) {
+      _showErrorDialog(
+        context,
+        message:
+            'La distance entre les marques n’est pas configurée. Ouvrez les réglages avant la prise de photos.',
+      );
+      return;
+    }
     // F-03 : garde-fou, le consentement doit concerner ce patient.
     if (!widget.consent.coversPatient(widget.patientId)) {
       _showErrorDialog(context,
@@ -406,8 +491,7 @@ class FaceProfilePhotosPageState extends State<FaceProfilePhotosPage> {
       if (showTutorial) {
         final understood = await showPhotoTutorial(
           context,
-          view: type == ImageType.front ? PoseView.face : PoseView.profil,
-          heightCm: widget.userHeight,
+          distanceBetweenMarksCm: distance,
         );
         if (!mounted || !understood) return;
       }
@@ -435,10 +519,12 @@ class FaceProfilePhotosPageState extends State<FaceProfilePhotosPage> {
       setState(() {
         if (type == ImageType.front) {
           _frontImage = image;
+          _frontManualGuidance = capture.manualGuidance;
           _frontLocalWidthCm = capture.localWaistWidthCm;
           _frontLocalError = capture.localMeasurementError;
         } else {
           _sideImage = image;
+          _sideManualGuidance = capture.manualGuidance;
           _sideLocalWidthCm = capture.localWaistWidthCm;
           _sideLocalError = capture.localMeasurementError;
         }
