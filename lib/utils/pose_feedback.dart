@@ -10,6 +10,10 @@ class PoseFeedback {
 
   static const _minimumConfidence = 0.35;
 
+  /// Margin around the guide, as a fraction of its size: a wrist or an ankle
+  /// slightly outside the silhouette no longer blocks the photo.
+  static const guideMarginRatio = 0.08;
+
   static PoseFeedback evaluate({
     required PoseEstimate pose,
     required Rect guideRect,
@@ -19,6 +23,12 @@ class PoseFeedback {
       _LandmarkGroup('mains', [9, 10]),
       _LandmarkGroup('pieds', [15, 16]),
     ];
+    final tolerantRect = Rect.fromLTRB(
+      guideRect.left - guideRect.width * guideMarginRatio,
+      guideRect.top - guideRect.height * guideMarginRatio,
+      guideRect.right + guideRect.width * guideMarginRatio,
+      guideRect.bottom + guideRect.height * guideMarginRatio,
+    );
     final problems = <String>[];
     var detectedGroups = 0;
 
@@ -37,10 +47,10 @@ class PoseFeedback {
       detectedGroups++;
       if (visiblePoints.any(
         (point) =>
-            point.x < guideRect.left ||
-            point.x > guideRect.right ||
-            point.y < guideRect.top ||
-            point.y > guideRect.bottom,
+            point.x < tolerantRect.left ||
+            point.x > tolerantRect.right ||
+            point.y < tolerantRect.top ||
+            point.y > tolerantRect.bottom,
       )) {
         problems.add(group.label);
       }

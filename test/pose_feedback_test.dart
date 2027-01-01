@@ -27,6 +27,15 @@ void main() {
     expect(feedback.message, contains('mains'));
   });
 
+  test('tolerates a hand slightly outside the guide', () {
+    final feedback = PoseFeedback.evaluate(
+      pose: _pose(outside: const {9}, outsideX: 0.88),
+      guideRect: guideRect,
+    );
+
+    expect(feedback.isReady, isTrue);
+  });
+
   test('asks for visible landmarks when PoseNet cannot find them', () {
     final feedback = PoseFeedback.evaluate(
       pose: _pose(missing: const {5, 6, 9, 10, 15, 16}),
@@ -43,11 +52,12 @@ void main() {
 PoseEstimate _pose({
   Set<int> outside = const {},
   Set<int> missing = const {},
+  double outsideX = 0.95,
 }) {
   return PoseEstimate([
     for (var index = 0; index < 17; index++)
       PoseKeypoint(
-        x: outside.contains(index) ? 0.95 : 0.5,
+        x: outside.contains(index) ? outsideX : 0.5,
         y: 0.4,
         confidence: missing.contains(index) ? 0 : 0.9,
       ),
