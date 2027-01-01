@@ -86,6 +86,9 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
   bool _isHeightAligned = false;
   bool _manualAlignmentConfirmed = false;
   int _hipUnavailableReadings = 0;
+  // About 10 readings x 350 ms = 3.5 s of failed framing before offering
+  // the manual confirmation.
+  int _framingFailedReadings = 0;
   double _tiltDegrees = 90;
   double _minExposureOffset = 0;
   double _maxExposureOffset = 0;
@@ -127,7 +130,8 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
           _poseDetectionFailed ||
           (_poseDetectionReady &&
               _hasPoseReading &&
-              _hipUnavailableReadings >= 3));
+              (_hipUnavailableReadings >= 3 ||
+                  _framingFailedReadings >= 10)));
 
   @override
   void initState() {
@@ -187,6 +191,7 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
         _isHeightAligned = false;
         _manualAlignmentConfirmed = false;
         _hipUnavailableReadings = 0;
+        _framingFailedReadings = 0;
         _pelvisGuidance = null;
         _pelvisSmoother.reset();
         _poseError = null;
@@ -251,7 +256,7 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
       );
       final feedback = PoseFeedback.evaluate(
         pose: mappedPose,
-        guideRect: guideRect,
+        guideRect: Rect.fromLTRB(guideRect.left / viewportSize.width, guideRect.top / viewportSize.height, guideRect.right / viewportSize.width, guideRect.bottom / viewportSize.height),
       );
       final pelvis = estimatePelvisPoint(mappedPose);
       final pelvisInCrop = pelvis == null
@@ -276,6 +281,10 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
         _poseSegmentation = pose.segmentation;
         _hipUnavailableReadings =
             nextGuidance == null ? _hipUnavailableReadings + 1 : 0;
+        _framingFailedReadings =
+            feedback.isReady && stableGuidance == PelvisGuidance.aligned
+                ? 0
+                : _framingFailedReadings + 1;
         _pelvisGuidance = stableGuidance;
         _isHeightAligned = stableGuidance == PelvisGuidance.aligned;
         _poseLandmarks = [
@@ -519,6 +528,7 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
       _isHeightAligned = false;
       _manualAlignmentConfirmed = false;
       _hipUnavailableReadings = 0;
+      _framingFailedReadings = 0;
       _pelvisGuidance = null;
       _pelvisSmoother.reset();
       _poseMessage = "Analyse de la pose en cours…";

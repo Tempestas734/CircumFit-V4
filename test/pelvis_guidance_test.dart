@@ -1,4 +1,4 @@
-import 'dart:ui';
+﻿import 'dart:ui';
 
 import 'package:circumfit_v3/utils/pelvis_guidance.dart';
 import 'package:circumfit_v3/utils/pose_types.dart';
@@ -46,14 +46,14 @@ void main() {
 
     test('requests raising the phone when the pelvis is above the line', () {
       expect(
-        evaluatePelvisGuidance(pelvisYInCrop: 0.46),
+        evaluatePelvisGuidance(pelvisYInCrop: 0.42),
         PelvisGuidance.raisePhone,
       );
     });
 
     test('requests lowering the phone when the pelvis is below the line', () {
       expect(
-        evaluatePelvisGuidance(pelvisYInCrop: 0.54),
+        evaluatePelvisGuidance(pelvisYInCrop: 0.58),
         PelvisGuidance.lowerPhone,
       );
     });

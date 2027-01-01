@@ -5,8 +5,9 @@ import 'pose_types.dart';
 
 const double minimumHipConfidence = 0.35;
 
-/// Provisional 3% tolerance within the saved crop; validate with professionals.
-const double pelvisAlignmentToleranceRatio = 0.03;
+/// Provisional 7% tolerance within the saved crop (3% was too strict in
+/// Android tests on 01/01/2027); validate with professionals.
+const double pelvisAlignmentToleranceRatio = 0.07;
 
 // PoseNet's COCO keypoint order assigns indices 11 and 12 to the hips.
 const int _leftHipIndex = 11;
