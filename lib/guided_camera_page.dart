@@ -256,7 +256,7 @@ class _GuidedCameraPageState extends State<GuidedCameraPage>
       );
       final feedback = PoseFeedback.evaluate(
         pose: mappedPose,
-        guideRect: guideRect,
+        guideRect: Rect.fromLTRB(guideRect.left / viewportSize.width, guideRect.top / viewportSize.height, guideRect.right / viewportSize.width, guideRect.bottom / viewportSize.height),
       );
       final pelvis = estimatePelvisPoint(mappedPose);
       final pelvisInCrop = pelvis == null
